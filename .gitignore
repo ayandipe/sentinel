@@ -1,74 +1,67 @@
-# Byte-compiled / optimized / DLL files
+# ---- Python virtual environments ----
+venv/
+.venv/
+env/
+ENV/
+
+# ---- Python bytecode ----
 __pycache__/
 *.py[cod]
 *$py.class
+*.so
 
-# Virtual environments
-venv/
-env/
-.env
-
-# IDE
-.vscode/
-.idea/
-*.swp
-*.swo
-
-# OS
-.DS_Store
-Thumbs.db
-
-# Logs
-*.log
-logs/
-
-# Database
-*.db
-*.sqlite
-
-# Model artifacts
-backend/models/*.pkl
-backend/models/*.onnx
-backend/models/*.json
-backend/models/*.pt
-
-# Data files
-backend/data/*.parquet
-backend/data/*.csv
-
-# Node modules
-frontend/node_modules/
-frontend/dist/
-frontend/build/
-
-# Coverage
-htmlcov/
-.coverage
-.coverage.*
-coverage.xml
-
-# Pytest
+# ---- Test & lint caches ----
 .pytest_cache/
-.pytest_cache/
-
-# Mypy
 .mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+.tox/
+.nox/
 
-# Docker
-.docker/
-
-# Build artifacts
+# ---- Package metadata ----
 *.egg-info/
 dist/
 build/
 
-# Environment files
-.env.local
-.env.*.local
+# ---- Environment files ----
+.env
+.env.*
+!.env.example
 
-# Sentry
-.sentryclirc
+# ---- Trained models (regenerate with train script) ----
+models/*.pt
+models/*.pkl
+models/*.joblib
+models/*.h5
 
-# Temporary files
-*.tmp
-*.temp
+# ---- Generated data (regenerate with generate script) ----
+data/*.csv
+data/*.parquet
+data/*.json
+!data/schemas.py
+
+# ---- Logs ----
+logs/
+*.log
+
+# ---- IDE / editor ----
+.vscode/
+.idea/
+*.swp
+
+# ---- OS junk ----
+.DS_Store
+Thumbs.db
+
+# ---- Git ----
+.git/
+.gitignore
+
+# ---- Documentation ----
+*.md
+!README.md
+
+# ---- Notebooks ----
+notebooks/
+*.ipynb

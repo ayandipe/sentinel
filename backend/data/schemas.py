@@ -10,6 +10,7 @@ import uuid
 from core.database import Base
 
 
+
 class ChannelType(str, Enum):
     POS = "POS"
     TRANSFER = "TRANSFER"
@@ -261,3 +262,35 @@ class ComplianceReport(Base):
     cbn_compliance = Column(Text, nullable=False)  # JSON
     file_path = Column(String(500), nullable=True)
     generated_at = Column(DateTime, default=datetime.utcnow)
+
+# ============================================================
+# ALERT FEEDBACK REQUEST SCHEMA (Pydantic)
+# ============================================================
+
+class FeedbackCreate(BaseModel):
+    """Request body for submitting analyst feedback on an alert."""
+    alert_id: str = Field(..., description="ID of the alert being reviewed")
+    feedback: str = Field(
+        ...,
+        description="One of: FALSE_POSITIVE, TRUE_POSITIVE, ESCALATE, NEEDS_REVIEW",
+    )
+    notes: Optional[str] = Field(None, max_length=2000, description="Analyst notes")
+    analyst_id: str = Field(..., description="ID of the analyst submitting feedback")
+
+    model_config = {"protected_namespaces": ()}
+
+    # ============================================================
+# ALERT FEEDBACK REQUEST SCHEMA
+# ============================================================
+
+class FeedbackCreate(BaseModel):
+    """Request body for submitting analyst feedback on an alert."""
+    alert_id: str = Field(..., description="ID of the alert being reviewed")
+    feedback: str = Field(
+        ...,
+        description="One of: FALSE_POSITIVE, TRUE_POSITIVE, ESCALATE, NEEDS_REVIEW",
+    )
+    notes: Optional[str] = Field(None, max_length=2000, description="Analyst notes")
+    analyst_id: str = Field(..., description="ID of the analyst submitting feedback")
+
+    model_config = {"protected_namespaces": ()}

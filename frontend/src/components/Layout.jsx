@@ -1,9 +1,27 @@
 import { Outlet, NavLink, useNavigate } from 'react-router-dom'
 import { useAuth } from '../hooks/useAuth'
-import { LayoutDashboard, AlertTriangle, BarChart3, FileText, LogOut, Menu, X, ChevronDown, User, Shield } from 'lucide-react'
+import {
+  LayoutDashboard,
+  AlertTriangle,
+  BarChart3,
+  FileText,
+  LogOut,
+  Menu,
+  X,
+  ChevronDown,
+  User,
+  Shield,
+  Zap,
+} from 'lucide-react'
 import { useState } from 'react'
 
+// ------------------------------------------------------------
+// Navigation menu
+// ------------------------------------------------------------
+// "Score Tester" is first because it's the live-demo page.
+// ------------------------------------------------------------
 const navigation = [
+  { name: 'Score Tester', href: '/score', icon: Zap },
   { name: 'Dashboard', href: '/dashboard', icon: LayoutDashboard },
   { name: 'Alerts', href: '/alerts', icon: AlertTriangle },
   { name: 'Models', href: '/models', icon: BarChart3 },
@@ -23,12 +41,16 @@ export default function Layout() {
 
   return (
     <div className="min-h-screen bg-gray-50">
+      {/* ------------------------------------------------------------ */}
+      {/* Sidebar                                                        */}
+      {/* ------------------------------------------------------------ */}
       <aside
         className={`fixed inset-y-0 left-0 z-50 w-64 bg-white border-r border-gray-200 transform transition-transform duration-200 ease-in-out lg:translate-x-0 ${
           sidebarOpen ? 'translate-x-0' : '-translate-x-full'
         }`}
       >
         <div className="flex flex-col h-full">
+          {/* Logo */}
           <div className="flex items-center justify-between h-16 px-4 border-b border-gray-200">
             <div className="flex items-center gap-2">
               <Shield className="w-8 h-8 text-sentinel-600" />
@@ -42,6 +64,7 @@ export default function Layout() {
             </button>
           </div>
 
+          {/* Navigation links */}
           <nav className="flex-1 px-4 py-4 space-y-1 overflow-y-auto">
             {navigation.map((item) => (
               <NavLink
@@ -62,6 +85,7 @@ export default function Layout() {
             ))}
           </nav>
 
+          {/* User menu */}
           <div className="p-4 border-t border-gray-200">
             <div className="relative">
               <button
@@ -72,8 +96,12 @@ export default function Layout() {
                   <User className="w-5 h-5 text-sentinel-600" />
                 </div>
                 <div className="flex-1 text-left min-w-0">
-                  <p className="text-sm font-medium text-gray-900 truncate">{user?.full_name || 'User'}</p>
-                  <p className="text-xs text-gray-500 capitalize">{user?.role?.replace('_', ' ') || 'Role'}</p>
+                  <p className="text-sm font-medium text-gray-900 truncate">
+                    {user?.name || user?.full_name || 'Demo User'}
+                  </p>
+                  <p className="text-xs text-gray-500 capitalize">
+                    {(user?.role || 'compliance officer').replace('_', ' ')}
+                  </p>
                 </div>
                 <ChevronDown className="w-4 h-4 text-gray-400" />
               </button>
@@ -94,7 +122,11 @@ export default function Layout() {
         </div>
       </aside>
 
+      {/* ------------------------------------------------------------ */}
+      {/* Main content                                                   */}
+      {/* ------------------------------------------------------------ */}
       <div className="lg:pl-64">
+        {/* Mobile header */}
         <header className="sticky top-0 z-40 bg-white border-b border-gray-200 lg:hidden">
           <div className="flex items-center justify-between h-16 px-4">
             <button
@@ -113,6 +145,7 @@ export default function Layout() {
         </main>
       </div>
 
+      {/* Mobile sidebar overlay */}
       {sidebarOpen && (
         <div
           className="fixed inset-0 z-40 bg-gray-900/50 lg:hidden"

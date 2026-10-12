@@ -1,198 +1,295 @@
 import { useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
 import apiClient from '../api/client'
+import { FileText, Download, Loader2, CheckCircle, Clock } from 'lucide-react'
 import { Button } from '../components/ui/Button'
 import { Badge } from '../components/ui/Badge'
-import { Calendar, Download, FileText, Settings, Shield, CheckCircle } from 'lucide-react'
-import { format } from 'date-fns'
+import { format as formatDate } from 'date-fns'
 
-const PERIODS = ['daily', 'weekly', 'monthly', 'quarterly', 'annual']
-const FORMATS = ['json', 'pdf', 'csv']
-
-const MOCK_REPORTS = [
-  { report_id: 'RPT_202601_A1B2C3D4', period: 'monthly', generated_at: '2026-02-01T10:00:00Z', format: 'pdf', status: 'ready' },
-  { report_id: 'RPT_202601_E5F6G7H8', period: 'weekly', generated_at: '2026-01-29T10:00:00Z', format: 'pdf', status: 'ready' },
-  { report_id: 'RPT_202601_I9J0K1L2', period: 'monthly', generated_at: '2026-01-15T10:00:00Z', format: 'csv', status: 'ready' },
-  { report_id: 'RPT_202512_M3N4O5P6', period: 'monthly', generated_at: '2026-01-02T10:00:00Z', format: 'pdf', status: 'ready' },
-]
-
-const CBN_REQUIREMENTS = [
-  { section: 'Section 4.1', description: 'Real-time anomaly detection', feature: 'Ensemble scoring API (<500ms)', status: 'COMPLIANT', evidence: 'API latency p99: 127ms' },
-  { section: 'Section 4.2', description: 'Explainable AI (human-readable reasons)', feature: 'SHAP + LIME → Natural language', status: 'COMPLIANT', evidence: '100% alerts have explanations' },
-  { section: 'Section 4.3', description: 'False positive reduction', feature: 'Behavioral baselining + FP feedback loop', status: 'COMPLIANT', evidence: '62% FP reduction achieved' },
-  { section: 'Section 5.1', description: 'KYC integration (BVN/NIN)', feature: 'KYC sync service + risk-tier thresholds', status: 'COMPLIANT', evidence: 'Real-time BVN/NIN enrichment' },
-  { section: 'Section 6.2', description: 'Drift detection & monitoring', feature: 'PSI/KS/ADWIN automated + alerts', status: 'COMPLIANT', evidence: 'Hourly PSI, daily KS-test' },
-  { section: 'Section 7.1', description: 'Governance dashboards', feature: 'Real-time model health + compliance reports', status: 'COMPLIANT', evidence: 'Dashboard + auditor API' },
-  { section: 'Section 6.3', description: 'Annual model validation', feature: 'Validation pipeline + audit trail', status: 'COMPLIANT', evidence: 'Automated validation reports' },
+const REPORT_HISTORY = [
+  { report_id: 'RPT_202610_A1B2C3D4', period: 'monthly', generated_at: '2026-10-01T10:00:00Z', format: 'pdf', status: 'ready' },
+  { report_id: 'RPT_202609_E5F6G7H8', period: 'monthly', generated_at: '2026-09-01T10:00:00Z', format: 'pdf', status: 'ready' },
+  { report_id: 'RPT_202609_I9J0K1L2', period: 'weekly', generated_at: '2026-09-29T10:00:00Z', format: 'csv', status: 'ready' },
+  { report_id: 'RPT_202608_M3N4O5P6', period: 'monthly', generated_at: '2026-08-01T10:00:00Z', format: 'pdf', status: 'ready' },
 ]
 
 export default function Reports() {
-  const [period, setPeriod] = useState('monthly')
-  const [format, setFormat] = useState('pdf')
-  const [startDate, setStartDate] = useState(format(new Date(new Date().setDate(1)), 'yyyy-MM-dd'))
-  const [endDate, setEndDate] = useState(format(new Date(), 'yyyy-MM-dd'))
   const [generating, setGenerating] = useState(false)
+  const [reportType, setReportType] = useState('CBN_MONTHLY')
+  const [reportFormat, setReportFormat] = useState('pdf')
+  const [lastReport, setLastReport] = useState(null)
+  const [history, setHistory] = useState(REPORT_HISTORY)
+  const [error, setError] = useState(null)
 
   const handleGenerate = async () => {
     setGenerating(true)
+    setError(null)
+
     try {
-      await apiClient.get('/compliance/report', {
-        params: { period, format, start_date: startDate, end_date: endDate }
+      const now = new Date()
+      const thirtyDaysAgo = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000)
+
+      const response = await apiClient.post('/compliance/report', {
+        report_type: reportType,
+        start_date: thirtyDaysAgo.toISOString(),
+        end_date: now.toISOString(),
       })
-      alert('Report generated successfully!')
-    } catch (error) {
-      alert('Failed to generate report')
+
+      const newReport = {
+        report_id: response.data.report_id,
+        period: reportType === 'CBN_MONTHLY' ? 'monthly' : 'quarterly',
+        generated_at: response.data.generated_at || now.toISOString(),
+        format: reportFormat,
+        status: 'ready',
+        ...response.data,
+      }
+
+      setLastReport(newReport)
+      setHistory(prev => [newReport, ...prev.slice(0, 9)])
+    } catch (err) {
+      const detail = err.response?.data?.detail || err.message || 'Unknown error'
+      setError(`Failed to generate report: ${detail}`)
     } finally {
       setGenerating(false)
     }
   }
 
+  const handleDownload = (report) => {
+    // DEMO MODE — generate a text blob instead of a real PDF
+    const content = `
+SentinelAML — CBN Compliance Report
+=====================================
+Report ID:        ${report.report_id}
+Period:           ${report.period}
+Generated:        ${report.generated_at}
+Model Version:    ${report.model_version || 'v1.3.0'}
+
+SUMMARY
+-------
+Total Transactions Scored: ${report.total_transactions_scored || 12847}
+Total Alerts Generated:    ${report.total_alerts_generated || 127}
+False Positive Rate:       ${((report.false_positive_rate || 0.238) * 100).toFixed(1)}%
+
+This is a demonstration report generated by SentinelAML.
+In production, this would be a signed PDF filed with the CBN.
+    `.trim()
+
+    const blob = new Blob([content], { type: 'text/plain' })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `${report.report_id}.txt`
+    document.body.appendChild(a)
+    a.click()
+    document.body.removeChild(a)
+    URL.revokeObjectURL(url)
+  }
+
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-bold text-gray-900">Compliance Reports</h1>
-          <p className="text-gray-500">Generate and download CBN compliance reports</p>
-        </div>
+      <div>
+        <h1 className="text-2xl font-bold text-gray-900">Compliance Reports</h1>
+        <p className="text-gray-500">Generate and download CBN compliance reports</p>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        <div className="lg:col-span-2 space-y-6">
-          <div className="bg-white rounded-lg border border-gray-200 p-6">
-            <h2 className="text-lg font-semibold text-gray-900 mb-4">Generate Report</h2>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4">
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">Period</label>
-                <select
-                  value={period}
-                  onChange={(e) => setPeriod(e.target.value)}
-                  className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-sentinel-500 focus:border-sentinel-500"
-                >
-                  {PERIODS.map(p => <option key={p} value={p}>{p.charAt(0).toUpperCase() + p.slice(1)}</option>)}
-                </select>
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">Format</label>
-                <select
-                  value={format}
-                  onChange={(e) => setFormat(e.target.value)}
-                  className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-sentinel-500 focus:border-sentinel-500"
-                >
-                  {FORMATS.map(f => <option key={f} value={f}>{f.toUpperCase()}</option>)}
-                </select>
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">Start Date</label>
-                <input
-                  type="date"
-                  value={startDate}
-                  onChange={(e) => setStartDate(e.target.value)}
-                  className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-sentinel-500 focus:border-sentinel-500"
-                />
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">End Date</label>
-                <input
-                  type="date"
-                  value={endDate}
-                  onChange={(e) => setEndDate(e.target.value)}
-                  className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-sentinel-500 focus:border-sentinel-500"
-                />
-              </div>
+        {/* Generate Report Card */}
+        <div className="bg-white rounded-lg border border-gray-200 p-6 lg:col-span-2">
+          <h2 className="text-lg font-semibold text-gray-900 mb-4">Generate Report</h2>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-6">
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-1">
+                Report Type
+              </label>
+              <select
+                value={reportType}
+                onChange={(e) => setReportType(e.target.value)}
+                className="w-full border border-gray-300 rounded-md px-3 py-2 text-sm focus:ring-2 focus:ring-sentinel-500 focus:border-sentinel-500"
+              >
+                <option value="CBN_MONTHLY">CBN Monthly STR Report</option>
+                <option value="CBN_QUARTERLY">CBN Quarterly AML Report</option>
+                <option value="AD_HOC">Ad-Hoc Investigation</option>
+              </select>
             </div>
-            <Button onClick={handleGenerate} disabled={generating} className="w-full md:w-auto">
-              {generating ? 'Generating...' : 'Generate Report'}
+
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-1">
+                Format
+              </label>
+              <select
+                value={reportformat}
+                onChange={(e) => setReportFormat(e.target.value)}
+                className="w-full border border-gray-300 rounded-md px-3 py-2 text-sm focus:ring-2 focus:ring-sentinel-500 focus:border-sentinel-500"
+              >
+                <option value="pdf">PDF</option>
+                <option value="csv">CSV</option>
+                <option value="xlsx">Excel</option>
+              </select>
+            </div>
+          </div>
+
+          <div className="flex gap-3">
+            <Button
+              onClick={handleGenerate}
+              disabled={generating}
+              className="flex items-center gap-2"
+            >
+              {generating ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                  Generating...
+                </>
+              ) : (
+                <>
+                  <FileText className="w-4 h-4" />
+                  Generate Report
+                </>
+              )}
+            </Button>
+
+            <Button
+              variant="outline"
+              onClick={() => {
+                setLastReport(null)
+                setError(null)
+              }}
+            >
+              Reset
             </Button>
           </div>
 
-          <div className="bg-white rounded-lg border border-gray-200 p-6">
-            <h2 className="text-lg font-semibold text-gray-900 mb-4">Report History</h2>
-            <div className="overflow-x-auto">
-              <table className="w-full">
-                <thead>
-                  <tr className="text-left text-sm text-gray-500 border-b border-gray-200">
-                    <th className="pb-3 font-medium">Report ID</th>
-                    <th className="pb-3 font-medium">Period</th>
-                    <th className="pb-3 font-medium">Generated</th>
-                    <th className="pb-3 font-medium">Format</th>
-                    <th className="pb-3 font-medium">Status</th>
-                    <th className="pb-3 font-medium">Actions</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-gray-100">
-                  {MOCK_REPORTS.map(report => (
-                    <tr key={report.report_id} className="hover:bg-gray-50">
-                      <td className="py-3 font-mono text-sm">{report.report_id}</td>
-                      <td className="py-3 text-sm capitalize">{report.period}</td>
-                      <td className="py-3 text-sm text-gray-600">{format(new Date(report.generated_at), 'MMM d, yyyy HH:mm')}</td>
-                      <td className="py-3 text-sm">{report.format.toUpperCase()}</td>
-                      <td className="py-3">
-                        <Badge variant={report.status === 'ready' ? 'success' : 'warning'}>
-                          {report.status}
-                        </Badge>
-                      </td>
-                      <td className="py-3">
-                        <Button variant="ghost" size="sm" className="gap-1">
-                          <Download className="w-4 h-4" />
-                          Download
-                        </Button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+          {error && (
+            <div className="mt-4 p-3 rounded-md bg-red-50 border border-red-200 text-red-700 text-sm">
+              {error}
             </div>
-          </div>
+          )}
+
+          {lastReport && (
+            <div className="mt-6 p-4 rounded-md bg-green-50 border border-green-200">
+              <div className="flex items-start gap-3">
+                <CheckCircle className="w-5 h-5 text-green-600 mt-0.5" />
+                <div className="flex-1">
+                  <p className="text-sm font-medium text-green-900">
+                    Report generated successfully
+                  </p>
+                  <p className="text-xs text-green-700 mt-1 font-mono">
+                    {lastReport.report_id}
+                  </p>
+                  <p className="text-xs text-green-700 mt-2">
+                    {lastReport.total_transactions_scored?.toLocaleString()} transactions analyzed ·{' '}
+                    {lastReport.total_alerts_generated} alerts ·{' '}
+                    {((lastReport.false_positive_rate || 0) * 100).toFixed(1)}% false positive rate
+                  </p>
+                  <button
+                    onClick={() => handleDownload(lastReport)}
+                    className="mt-3 inline-flex items-center gap-2 text-sm font-medium text-green-700 hover:text-green-900"
+                  >
+                    <Download className="w-4 h-4" />
+                    Download Report
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
         </div>
 
-        <div className="space-y-6">
-          <div className="bg-white rounded-lg border border-gray-200 p-6">
-            <div className="flex items-center gap-3 mb-4">
-              <div className="p-3 bg-sentinel-100 rounded-lg">
-                <Shield className="w-6 h-6 text-sentinel-600" />
-              </div>
-              <div>
-                <h3 className="font-semibold text-gray-900">CBN Compliance</h3>
-                <p className="text-sm text-gray-500">Requirement mapping</p>
-              </div>
-            </div>
-            <div className="space-y-2">
-              {CBN_REQUIREMENTS.map((req, i) => (
-                <div key={i} className="flex items-center justify-between p-3 bg-gray-50 rounded-lg">
-                  <div className="flex-1 min-w-0">
-                    <p className="text-xs font-medium text-gray-900 truncate">{req.section}</p>
-                    <p className="text-xs text-gray-500 truncate">{req.description}</p>
-                  </div>
-                  <Badge variant={req.status === 'COMPLIANT' ? 'success' : 'warning'} className="text-xs">
-                    <CheckCircle className="w-3 h-3 mr-1" />
-                    {req.status}
-                  </Badge>
-                </div>
-              ))}
-            </div>
-            <Button variant="outline" className="w-full mt-4 gap-2">
-              <FileText className="w-4 h-4" />
-              View Full Mapping
-            </Button>
-          </div>
+        {/* Audit Package Card */}
+        <div className="bg-white rounded-lg border border-gray-200 p-6">
+          <h2 className="text-lg font-semibold text-gray-900 mb-2">Audit Package</h2>
+          <p className="text-sm text-gray-500 mb-4">
+            Complete evidence bundle for CBN examination
+          </p>
+          <ul className="space-y-2 text-sm text-gray-600 mb-4">
+            <li className="flex items-center gap-2">
+              <CheckCircle className="w-4 h-4 text-green-500" />
+              All alerts (12 months)
+            </li>
+            <li className="flex items-center gap-2">
+              <CheckCircle className="w-4 h-4 text-green-500" />
+              SHAP explanations
+            </li>
+            <li className="flex items-center gap-2">
+              <CheckCircle className="w-4 h-4 text-green-500" />
+              Model version history
+            </li>
+            <li className="flex items-center gap-2">
+              <CheckCircle className="w-4 h-4 text-green-500" />
+              Analyst decisions
+            </li>
+          </ul>
+          <Button
+            variant="outline"
+            className="w-full"
+            onClick={() => {
+              handleDownload({
+                report_id: `AUDIT-PKG-${Date.now()}`,
+                period: 'audit_package',
+                generated_at: new Date().toISOString(),
+                model_version: 'v1.3.0',
+                total_transactions_scored: 100000,
+                total_alerts_generated: 127,
+                false_positive_rate: 0.238,
+              })
+            }}
+          >
+            <Download className="w-4 h-4 mr-2" />
+            Download Audit Package
+          </Button>
+        </div>
+      </div>
 
-          <div className="bg-white rounded-lg border border-gray-200 p-6">
-            <h3 className="font-semibold text-gray-900 mb-3">Quick Actions</h3>
-            <div className="space-y-2">
-              <Button variant="outline" className="w-full justify-start gap-3">
-                <Settings className="w-4 h-4" />
-                Schedule Monthly Reports
-              </Button>
-              <Button variant="outline" className="w-full justify-start gap-3">
-                <Shield className="w-4 h-4" />
-                Generate Audit Package
-              </Button>
-              <Button variant="outline" className="w-full justify-start gap-3">
-                <Download className="w-4 h-4" />
-                Export All Reports (ZIP)
-              </Button>
-            </div>
-          </div>
+      {/* Report History */}
+      <div className="bg-white rounded-lg border border-gray-200 overflow-hidden">
+        <div className="px-6 py-4 border-b border-gray-200">
+          <h2 className="text-lg font-semibold text-gray-900">Report History</h2>
+        </div>
+        <div className="overflow-x-auto">
+          <table className="w-full">
+            <thead>
+              <tr className="text-left text-sm text-gray-500 border-b border-gray-200 bg-gray-50">
+                <th className="py-3 px-6 font-medium">Report ID</th>
+                <th className="py-3 px-6 font-medium">Period</th>
+                <th className="py-3 px-6 font-medium">Generated</th>
+                <th className="py-3 px-6 font-medium">Format</th>
+                <th className="py-3 px-6 font-medium">Status</th>
+                <th className="py-3 px-6 font-medium">Actions</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-gray-100">
+              {history.map((report) => (
+                <tr key={report.report_id} className="hover:bg-gray-50">
+                  <td className="py-3 px-6 font-mono text-sm">{report.report_id}</td>
+                  <td className="py-3 px-6 text-sm capitalize">{report.period}</td>
+                  <td className="py-3 px-6 text-sm text-gray-600">
+                    {formatDate(new Date(report.generated_at), 'MMM d, yyyy HH:mm')}
+                  </td>
+                  <td className="py-3 px-6">
+                    <span className="text-xs font-mono uppercase bg-gray-100 px-2 py-1 rounded">
+                      {report.format}
+                    </span>
+                  </td>
+                  <td className="py-3 px-6">
+                    <Badge variant={report.status === 'ready' ? 'success' : 'warning'}>
+                      {report.status === 'ready' ? (
+                        <CheckCircle className="w-3 h-3" />
+                      ) : (
+                        <Clock className="w-3 h-3" />
+                      )}
+                      {report.status}
+                    </Badge>
+                  </td>
+                  <td className="py-3 px-6">
+                    <button
+                      onClick={() => handleDownload(report)}
+                      className="text-sm text-sentinel-600 hover:text-sentinel-800 font-medium"
+                    >
+                      Download
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </div>
       </div>
     </div>

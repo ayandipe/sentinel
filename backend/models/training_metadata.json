@@ -1,0 +1,80 @@
+{
+  "model_version": "v1.3.0",
+  "trained_at": "2026-10-12T14:57:07.945445",
+  "training_duration_seconds": 166.56,
+  "config": {
+    "n_customers": 5000,
+    "n_transactions": 100000,
+    "fraud_rate": 0.05,
+    "epochs": 100,
+    "batch_size": 512,
+    "test_size": 0.2,
+    "random_seed": 42,
+    "encoding_dims": [
+      128,
+      64,
+      32,
+      16,
+      8
+    ],
+    "dropout": 0.1,
+    "early_stop_patience": 25
+  },
+  "data": {
+    "n_train": 80000,
+    "n_train_normal": 68400,
+    "n_val": 8000,
+    "n_test": 20000,
+    "n_features": 20
+  },
+  "metrics": {
+    "auc_isolation_forest": 0.9237807105263158,
+    "auc_autoencoder": 0.9247302368421052,
+    "auc_fused": 0.9270861842105262,
+    "average_precision": 0.7031458065919701,
+    "fusion_weight_ae": 0.500256835459141,
+    "fusion_weight_if": 0.4997431645408589,
+    "default_operating_point": "balanced",
+    "operating_points": {
+      "high_recall": {
+        "threshold": 0.3018078629028737,
+        "precision": 0.6209090909090909,
+        "recall": 0.683,
+        "f1": 0.6504761904761904,
+        "percentile": 94.5
+      },
+      "balanced": {
+        "threshold": 0.3324938448153397,
+        "precision": 0.7175,
+        "recall": 0.574,
+        "f1": 0.6377777777777777,
+        "percentile": 96.0
+      },
+      "high_precision": {
+        "threshold": 0.3836209265952688,
+        "precision": 0.888,
+        "recall": 0.444,
+        "f1": 0.592,
+        "percentile": 97.5
+      }
+    },
+    "threshold": 0.3324938448153397,
+    "confusion_matrix": [
+      [
+        18774,
+        226
+      ],
+      [
+        426,
+        574
+      ]
+    ]
+  },
+  "artifacts": {
+    "iforest": "iforest_v1.3.0.pkl",
+    "autoencoder_pt": "autoencoder_v1.3.0.pt",
+    "autoencoder_onnx": "autoencoder_v1.3.0.onnx",
+    "scaler": "scaler_v1.3.0.pkl",
+    "shap_background": "shap_background_v1.3.0.pt"
+  }
+}

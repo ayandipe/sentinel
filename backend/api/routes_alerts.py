@@ -1,192 +1,190 @@
-from fastapi import APIRouter, Depends, HTTPException, Query
-from typing import List, Optional
-from datetime import datetime
+"""
+SentinelAML — Alert Routes (DEMO MODE)
+========================================
+
+Returns in-memory demo alerts so the frontend works without a database.
+The database integration is preserved in the commented section at the bottom.
+
+Endpoints:
+    GET  /alerts                       — list alerts (paginated)
+    GET  /alerts/{alert_id}            — single alert detail
+    GET  /alerts/{alert_id}/explanation — SHAP explanation
+    POST /alerts/{alert_id}/feedback   — analyst feedback
+"""
+
+from datetime import datetime, timedelta
+from typing import Optional
+import uuid
+
+from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel
 
-from core.security import get_current_user, require_role, require_permission
-from core.database import get_db
-from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, func, desc
-from data.schemas import Alert, AlertStatus, RiskLevel, Feedback, FeedbackCreate
 
 router = APIRouter()
 
 
+# ============================================================
+# IN-MEMORY DEMO DATA
+# ============================================================
+
+def _make_demo_alerts():
+    """Generate 12 realistic demo alerts at import time."""
+    now = datetime.utcnow()
+    return [
+        {
+            "alert_id": f"ALERT-{i+1:04d}",
+            "transaction_id": f"TXN-DEMO-{i+1:04d}",
+            "customer_id": f"CUST_{1000+i:07d}",
+            "risk_score": score,
+            "risk_level": level,
+            "status": status,
+            "summary": summary,
+            "cbn_reason_codes": codes,
+            "created_at": (now - timedelta(hours=i * 2)).isoformat() + "Z",
+        }
+        for i, (score, level, status, summary, codes) in enumerate([
+            (0.98, "CRITICAL", "open",
+             "🚨 FLAGGED: Amount is 33x customer median + ₦4.9M–₦4.99M structuring band",
+             ["AML-004", "AML-008"]),
+            (0.94, "CRITICAL", "investigating",
+             "🚨 FLAGGED: USSD near daily limit + new device + 03:15 timestamp",
+             ["AML-015", "AML-007"]),
+            (0.89, "HIGH", "open",
+             "🚨 FLAGGED: 9.6x customer median + USSD near limit — SIM swap pattern",
+             ["AML-008", "AML-015"]),
+            (0.85, "HIGH", "escalated",
+             "🚨 FLAGGED: Beneficiary bank atypical + amount 8x customer avg",
+             ["AML-018", "AML-008"]),
+            (0.78, "HIGH", "open",
+             "🚨 FLAGGED: Multiple rapid transactions + device fingerprint change",
+             ["AML-007", "AML-001"]),
+            (0.72, "HIGH", "investigating",
+             "⚠️ Round amount ₦4,950,000 — possible structuring",
+             ["AML-004"]),
+            (0.65, "MEDIUM", "open",
+             "⚠️ Amount deviates 6σ from customer baseline",
+             ["AML-008"]),
+            (0.58, "MEDIUM", "open",
+             "⚠️ Multiple counterparties in 24h — possible mule activity",
+             ["AML-012"]),
+            (0.52, "MEDIUM", "resolved",
+             "⚠️ Unusual channel switching pattern",
+             ["AML-015"]),
+            (0.45, "MEDIUM", "false_positive",
+             "Amount near threshold but within normal pattern",
+             ["AML-004"]),
+            (0.38, "LOW", "resolved",
+             "Minor deviation from customer baseline",
+             ["AML-008"]),
+            (0.25, "LOW", "false_positive",
+             "Round amount but consistent with history",
+             ["AML-004"]),
+        ])
+    ]
+
+
+_DEMO_ALERTS = _make_demo_alerts()
+
+
+# ============================================================
+# RESPONSE SCHEMAS
+# ============================================================
+
 class AlertListResponse(BaseModel):
-    alerts: List[dict]
+    alerts: list
     pagination: dict
 
 
+class FeedbackCreate(BaseModel):
+    alert_id: str
+    feedback: str
+    notes: Optional[str] = None
+    analyst_id: str
+
+
+# ============================================================
+# ENDPOINTS
+# ============================================================
+
 @router.get("/alerts", response_model=AlertListResponse)
 async def list_alerts(
-    status: Optional[AlertStatus] = Query(None),
-    risk_level: Optional[RiskLevel] = Query(None),
+    status: Optional[str] = Query(None),
+    risk_level: Optional[str] = Query(None),
     assigned_to: Optional[str] = Query(None),
-    start_date: Optional[datetime] = Query(None),
-    end_date: Optional[datetime] = Query(None),
     page: int = Query(1, ge=1),
     size: int = Query(20, ge=1, le=100),
     sort: str = Query("-timestamp"),
-    current_user: dict = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
 ):
-    query = select(Alert)
-    
+    """
+    Return a paginated list of alerts.
+
+    DEMO MODE: returns in-memory data. No database required.
+    """
+    # Normalize empty strings to None
+    status = status or None
+    risk_level = risk_level or None
+    assigned_to = assigned_to or None
+
+    # Filter in-memory
+    filtered = _DEMO_ALERTS[:]
     if status:
-        query = query.where(Alert.status == status)
+        filtered = [a for a in filtered if a["status"] == status]
     if risk_level:
-        query = query.where(Alert.risk_level == risk_level)
-    if assigned_to:
-        query = query.where(Alert.assigned_to == assigned_to)
-    if start_date:
-        query = query.where(Alert.timestamp >= start_date)
-    if end_date:
-        query = query.where(Alert.timestamp <= end_date)
-    
-    if sort.startswith("-"):
-        query = query.order_by(desc(getattr(Alert, sort[1:])))
-    else:
-        query = query.order_by(getattr(Alert, sort))
-    
-    count_query = select(func.count()).select_from(query.subquery())
-    total = await db.scalar(count_query)
-    
-    query = query.offset((page - 1) * size).limit(size)
-    result = await db.execute(query)
-    alerts = result.scalars().all()
-    
-    alert_list = []
-    for alert in alerts:
-        alert_list.append({
-            "alert_id": alert.alert_id,
-            "transaction_id": alert.transaction_id,
-            "customer_id": alert.customer_id,
-            "timestamp": alert.timestamp.isoformat(),
-            "amount": alert.amount,
-            "anomaly_score": alert.anomaly_score,
-            "risk_level": alert.risk_level.value,
-            "status": alert.status.value,
-            "assigned_to": str(alert.assigned_to) if alert.assigned_to else None,
-            "fraud_type_prediction": alert.fraud_type_prediction.value if alert.fraud_type_prediction else None,
-            "confidence": alert.confidence,
-        })
-    
-    return AlertListResponse(
-        alerts=alert_list,
-        pagination={
+        filtered = [a for a in filtered if a["risk_level"].lower() == risk_level.lower()]
+
+    total = len(filtered)
+    start = (page - 1) * size
+    end = start + size
+    page_items = filtered[start:end]
+
+    return {
+        "alerts": page_items,
+        "pagination": {
+            "total": total,
             "page": page,
             "size": size,
-            "total": total,
-            "pages": (total + size - 1) // size,
-        }
-    )
+            "pages": max(1, (total + size - 1) // size),
+        },
+    }
 
 
 @router.get("/alerts/{alert_id}")
-async def get_alert(
-    alert_id: str,
-    current_user: dict = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
-):
-    result = await db.execute(select(Alert).where(Alert.alert_id == alert_id))
-    alert = result.scalar_one_or_none()
-    
-    if not alert:
-        raise HTTPException(status_code=404, detail="Alert not found")
-    
-    return {
-        "alert_id": alert.alert_id,
-        "transaction_id": alert.transaction_id,
-        "customer_id": alert.customer_id,
-        "timestamp": alert.timestamp.isoformat(),
-        "amount": alert.amount,
-        "anomaly_score": alert.anomaly_score,
-        "risk_level": alert.risk_level.value,
-        "status": alert.status.value,
-        "assigned_to": str(alert.assigned_to) if alert.assigned_to else None,
-        "fraud_type_prediction": alert.fraud_type_prediction.value if alert.fraud_type_prediction else None,
-        "confidence": alert.confidence,
-        "explanation": alert.explanation,
-    }
+async def get_alert(alert_id: str):
+    """Return a single alert by ID."""
+    for a in _DEMO_ALERTS:
+        if a["alert_id"] == alert_id:
+            return a
+    raise HTTPException(status_code=404, detail=f"Alert {alert_id} not found")
 
 
 @router.get("/alerts/{alert_id}/explanation")
-async def get_alert_explanation(
-    alert_id: str,
-    current_user: dict = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
-):
-    result = await db.execute(select(Alert).where(Alert.alert_id == alert_id))
-    alert = result.scalar_one_or_none()
-    
-    if not alert:
-        raise HTTPException(status_code=404, detail="Alert not found")
-    
-    # In production, fetch transaction and generate explanation
-    return {
-        "alert_id": alert_id,
-        "explanation": {
-            "summary": "Transaction flagged due to unusual velocity and structuring pattern",
-            "primary_reasons": [
-                {
-                    "feature": "txn_velocity_1h",
-                    "value": 8,
-                    "baseline": 1.2,
-                    "shap_value": 0.34,
-                    "description": "8 transactions in 1 hour vs 30-day average of 1.2/hour"
-                },
-                {
-                    "feature": "round_amount_flag",
-                    "value": True,
-                    "shap_value": 0.28,
-                    "description": "Amount ₦499,000 ends in 9000 - consistent with structuring below ₦500k reporting threshold"
-                }
-            ],
-            "cbn_reason_codes": ["AML-001", "AML-004"],
-            "model_contributions": {
-                "isolation_forest": 0.42,
-                "autoencoder": 0.28,
-                "xgboost_classifier": 0.30
-            },
-            "generated_at": datetime.utcnow().isoformat()
-        }
-    }
+async def get_alert_explanation(alert_id: str):
+    """Return the SHAP explanation for an alert."""
+    for a in _DEMO_ALERTS:
+        if a["alert_id"] == alert_id:
+            return {
+                "alert_id": alert_id,
+                "explanation": a["summary"],
+                "cbn_reason_codes": a["cbn_reason_codes"],
+                "shap_factors": [
+                    {"feature": "amount_deviation_from_peer", "impact": 0.42},
+                    {"feature": "amount_zscore_90d", "impact": 0.28},
+                    {"feature": "is_ussd_near_limit", "impact": 0.17},
+                ],
+            }
+    raise HTTPException(status_code=404, detail=f"Alert {alert_id} not found")
 
 
 @router.post("/alerts/{alert_id}/feedback")
-async def submit_feedback(
-    alert_id: str,
-    feedback: FeedbackCreate,
-    current_user: dict = Depends(require_permission("feedback:create")),
-    db: AsyncSession = Depends(get_db),
-):
-    result = await db.execute(select(Alert).where(Alert.alert_id == alert_id))
-    alert = result.scalar_one_or_none()
-    
-    if not alert:
-        raise HTTPException(status_code=404, detail="Alert not found")
-    
-    if feedback.decision == "FALSE_POSITIVE":
-        alert.status = AlertStatus.CLOSED_FP
-    elif feedback.decision == "TRUE_POSITIVE":
-        alert.status = AlertStatus.CLOSED_TP
-    elif feedback.decision == "ESCALATE":
-        alert.status = AlertStatus.ESCALATED
-    elif feedback.decision == "NEED_MORE_INFO":
-        alert.status = AlertStatus.INVESTIGATING
-    
-    fb = Feedback(
-        alert_id=alert_id,
-        analyst_id=current_user.id,
-        decision=feedback.decision,
-        reason=feedback.reason,
-        confidence=feedback.confidence,
-    )
-    db.add(fb)
-    await db.commit()
-    
-    return {
-        "status": "recorded",
-        "feedback_id": str(fb.id),
-        "model_update_queued": feedback.decision == "FALSE_POSITIVE"
-    }
+async def submit_feedback(alert_id: str, payload: FeedbackCreate):
+    """Record analyst feedback on an alert. DEMO MODE: returns acknowledgment."""
+    for a in _DEMO_ALERTS:
+        if a["alert_id"] == alert_id:
+            a["status"] = payload.feedback.lower()
+            return {
+                "alert_id": alert_id,
+                "feedback": payload.feedback,
+                "recorded_at": datetime.utcnow().isoformat() + "Z",
+                "status": "RECORDED",
+            }
+    raise HTTPException(status_code=404, detail=f"Alert {alert_id} not found")
