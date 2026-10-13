@@ -65,3 +65,29 @@ Thumbs.db
 # ---- Notebooks ----
 notebooks/
 *.ipynb
+# ---- Node ----
+node_modules/
+frontend/node_modules/
+npm-debug.log*
+
+# ---- Python ----
+venv/
+backend/venv/
+__pycache__/
+*.py[cod]
+
+# ---- Build ----
+dist/
+build/
+.vite/
+
+# ---- Env ----
+.env
+.env.local
+
+# ---- Large ML files ----
+backend/models/*.pt
+backend/models/*.pkl
+backend/models/*.onnx
+backend/data/*.parquet
+backend/data/*.csv

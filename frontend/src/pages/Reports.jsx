@@ -2,8 +2,20 @@ import { useState } from 'react'
 import apiClient from '../api/client'
 import { FileText, Download, Loader2, CheckCircle, Clock } from 'lucide-react'
 import { Button } from '../components/ui/Button'
-import { Badge } from '../components/ui/Badge'
-import { format as formatDate } from 'date-fns'
+
+// ---- Local date formatter (no external dependency) ----
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+
+function formatDate(date) {
+  const d = new Date(date)
+  if (isNaN(d.getTime())) return 'Invalid date'
+  const month = MONTHS[d.getMonth()]
+  const day = d.getDate()
+  const year = d.getFullYear()
+  const hour = String(d.getHours()).padStart(2, '0')
+  const minute = String(d.getMinutes()).padStart(2, '0')
+  return `${month} ${day}, ${year} ${hour}:${minute}`
+}
 
 const REPORT_HISTORY = [
   { report_id: 'RPT_202610_A1B2C3D4', period: 'monthly', generated_at: '2026-10-01T10:00:00Z', format: 'pdf', status: 'ready' },
@@ -54,7 +66,6 @@ export default function Reports() {
   }
 
   const handleDownload = (report) => {
-    // DEMO MODE — generate a text blob instead of a real PDF
     const content = `
 SentinelAML — CBN Compliance Report
 =====================================
@@ -104,7 +115,7 @@ In production, this would be a signed PDF filed with the CBN.
               <select
                 value={reportType}
                 onChange={(e) => setReportType(e.target.value)}
-                className="w-full border border-gray-300 rounded-md px-3 py-2 text-sm focus:ring-2 focus:ring-sentinel-500 focus:border-sentinel-500"
+                className="w-full border border-gray-300 rounded-md px-3 py-2 text-sm focus:ring-2 focus:ring-red-500 focus:border-red-500"
               >
                 <option value="CBN_MONTHLY">CBN Monthly STR Report</option>
                 <option value="CBN_QUARTERLY">CBN Quarterly AML Report</option>
@@ -117,9 +128,9 @@ In production, this would be a signed PDF filed with the CBN.
                 Format
               </label>
               <select
-                value={reportformat}
+                value={reportFormat}
                 onChange={(e) => setReportFormat(e.target.value)}
-                className="w-full border border-gray-300 rounded-md px-3 py-2 text-sm focus:ring-2 focus:ring-sentinel-500 focus:border-sentinel-500"
+                className="w-full border border-gray-300 rounded-md px-3 py-2 text-sm focus:ring-2 focus:ring-red-500 focus:border-red-500"
               >
                 <option value="pdf">PDF</option>
                 <option value="csv">CSV</option>
@@ -261,7 +272,7 @@ In production, this would be a signed PDF filed with the CBN.
                   <td className="py-3 px-6 font-mono text-sm">{report.report_id}</td>
                   <td className="py-3 px-6 text-sm capitalize">{report.period}</td>
                   <td className="py-3 px-6 text-sm text-gray-600">
-                    {formatDate(new Date(report.generated_at), 'MMM d, yyyy HH:mm')}
+                    {formatDate(report.generated_at)}
                   </td>
                   <td className="py-3 px-6">
                     <span className="text-xs font-mono uppercase bg-gray-100 px-2 py-1 rounded">
@@ -269,19 +280,23 @@ In production, this would be a signed PDF filed with the CBN.
                     </span>
                   </td>
                   <td className="py-3 px-6">
-                    <Badge variant={report.status === 'ready' ? 'success' : 'warning'}>
+                    <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium ${
+                      report.status === 'ready'
+                        ? 'bg-green-100 text-green-700'
+                        : 'bg-yellow-100 text-yellow-700'
+                    }`}>
                       {report.status === 'ready' ? (
                         <CheckCircle className="w-3 h-3" />
                       ) : (
                         <Clock className="w-3 h-3" />
                       )}
                       {report.status}
-                    </Badge>
+                    </span>
                   </td>
                   <td className="py-3 px-6">
                     <button
                       onClick={() => handleDownload(report)}
-                      className="text-sm text-sentinel-600 hover:text-sentinel-800 font-medium"
+                      className="text-sm text-red-600 hover:text-red-800 font-medium"
                     >
                       Download
                     </button>
