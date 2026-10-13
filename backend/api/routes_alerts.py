@@ -1,20 +1,12 @@
 """
-SentinelAML — Alert Routes (DEMO MODE)
-========================================
+SentinelAML — Alert Routes
+============================
 
-Returns in-memory demo alerts so the frontend works without a database.
-The database integration is preserved in the commented section at the bottom.
-
-Endpoints:
-    GET  /alerts                       — list alerts (paginated)
-    GET  /alerts/{alert_id}            — single alert detail
-    GET  /alerts/{alert_id}/explanation — SHAP explanation
-    POST /alerts/{alert_id}/feedback   — analyst feedback
+In-memory alert store for demo mode. No database required.
 """
 
 from datetime import datetime, timedelta
 from typing import Optional
-import uuid
 
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel
@@ -28,10 +20,49 @@ router = APIRouter()
 # ============================================================
 
 def _make_demo_alerts():
-    """Generate 12 realistic demo alerts at import time."""
+    """Generate 12 realistic demo alerts."""
     now = datetime.utcnow()
-    return [
-        {
+    rows = [
+        (0.98, "CRITICAL", "open",
+         "🚨 FLAGGED: Amount is 33x customer median + ₦4.9M–₦4.99M structuring band",
+         ["AML-004", "AML-008"]),
+        (0.94, "CRITICAL", "investigating",
+         "🚨 FLAGGED: USSD near daily limit + new device + 03:15 timestamp",
+         ["AML-015", "AML-007"]),
+        (0.89, "HIGH", "open",
+         "🚨 FLAGGED: 9.6x customer median + USSD near limit — SIM swap pattern",
+         ["AML-008", "AML-015"]),
+        (0.85, "HIGH", "escalated",
+         "🚨 FLAGGED: Beneficiary bank atypical + amount 8x customer avg",
+         ["AML-018", "AML-008"]),
+        (0.78, "HIGH", "open",
+         "🚨 FLAGGED: Multiple rapid transactions + device fingerprint change",
+         ["AML-007", "AML-001"]),
+        (0.72, "HIGH", "investigating",
+         "⚠️ Round amount ₦4,950,000 — possible structuring",
+         ["AML-004"]),
+        (0.65, "MEDIUM", "open",
+         "⚠️ Amount deviates 6σ from customer baseline",
+         ["AML-008"]),
+        (0.58, "MEDIUM", "open",
+         "⚠️ Multiple counterparties in 24h — possible mule activity",
+         ["AML-012"]),
+        (0.52, "MEDIUM", "resolved",
+         "⚠️ Unusual channel switching pattern",
+         ["AML-015"]),
+        (0.45, "MEDIUM", "false_positive",
+         "Amount near threshold but within normal pattern",
+         ["AML-004"]),
+        (0.38, "LOW", "resolved",
+         "Minor deviation from customer baseline",
+         ["AML-008"]),
+        (0.25, "LOW", "false_positive",
+         "Round amount but consistent with history",
+         ["AML-004"]),
+    ]
+    alerts = []
+    for i, (score, level, status, summary, codes) in enumerate(rows):
+        alerts.append({
             "alert_id": f"ALERT-{i+1:04d}",
             "transaction_id": f"TXN-DEMO-{i+1:04d}",
             "customer_id": f"CUST_{1000+i:07d}",
@@ -41,49 +72,23 @@ def _make_demo_alerts():
             "summary": summary,
             "cbn_reason_codes": codes,
             "created_at": (now - timedelta(hours=i * 2)).isoformat() + "Z",
-        }
-        for i, (score, level, status, summary, codes) in enumerate([
-            (0.98, "CRITICAL", "open",
-             "🚨 FLAGGED: Amount is 33x customer median + ₦4.9M–₦4.99M structuring band",
-             ["AML-004", "AML-008"]),
-            (0.94, "CRITICAL", "investigating",
-             "🚨 FLAGGED: USSD near daily limit + new device + 03:15 timestamp",
-             ["AML-015", "AML-007"]),
-            (0.89, "HIGH", "open",
-             "🚨 FLAGGED: 9.6x customer median + USSD near limit — SIM swap pattern",
-             ["AML-008", "AML-015"]),
-            (0.85, "HIGH", "escalated",
-             "🚨 FLAGGED: Beneficiary bank atypical + amount 8x customer avg",
-             ["AML-018", "AML-008"]),
-            (0.78, "HIGH", "open",
-             "🚨 FLAGGED: Multiple rapid transactions + device fingerprint change",
-             ["AML-007", "AML-001"]),
-            (0.72, "HIGH", "investigating",
-             "⚠️ Round amount ₦4,950,000 — possible structuring",
-             ["AML-004"]),
-            (0.65, "MEDIUM", "open",
-             "⚠️ Amount deviates 6σ from customer baseline",
-             ["AML-008"]),
-            (0.58, "MEDIUM", "open",
-             "⚠️ Multiple counterparties in 24h — possible mule activity",
-             ["AML-012"]),
-            (0.52, "MEDIUM", "resolved",
-             "⚠️ Unusual channel switching pattern",
-             ["AML-015"]),
-            (0.45, "MEDIUM", "false_positive",
-             "Amount near threshold but within normal pattern",
-             ["AML-004"]),
-            (0.38, "LOW", "resolved",
-             "Minor deviation from customer baseline",
-             ["AML-008"]),
-            (0.25, "LOW", "false_positive",
-             "Round amount but consistent with history",
-             ["AML-004"]),
-        ])
-    ]
+        })
+    return alerts
 
 
+# ---- Module-level alert store (populated at import time) ----
 _DEMO_ALERTS = _make_demo_alerts()
+
+
+def add_alert(alert: dict) -> dict:
+    """Add a new alert to the shared store."""
+    _DEMO_ALERTS.insert(0, alert)
+    return alert
+
+
+def get_alerts() -> list:
+    """Return all alerts."""
+    return _DEMO_ALERTS
 
 
 # ============================================================
@@ -101,6 +106,8 @@ class FeedbackCreate(BaseModel):
     notes: Optional[str] = None
     analyst_id: str
 
+    model_config = {"protected_namespaces": ()}
+
 
 # ============================================================
 # ENDPOINTS
@@ -115,17 +122,10 @@ async def list_alerts(
     size: int = Query(20, ge=1, le=100),
     sort: str = Query("-timestamp"),
 ):
-    """
-    Return a paginated list of alerts.
-
-    DEMO MODE: returns in-memory data. No database required.
-    """
-    # Normalize empty strings to None
+    """Return a paginated list of alerts."""
     status = status or None
     risk_level = risk_level or None
-    assigned_to = assigned_to or None
 
-    # Filter in-memory
     filtered = _DEMO_ALERTS[:]
     if status:
         filtered = [a for a in filtered if a["status"] == status]
@@ -177,7 +177,7 @@ async def get_alert_explanation(alert_id: str):
 
 @router.post("/alerts/{alert_id}/feedback")
 async def submit_feedback(alert_id: str, payload: FeedbackCreate):
-    """Record analyst feedback on an alert. DEMO MODE: returns acknowledgment."""
+    """Record analyst feedback on an alert."""
     for a in _DEMO_ALERTS:
         if a["alert_id"] == alert_id:
             a["status"] = payload.feedback.lower()

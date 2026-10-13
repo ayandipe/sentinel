@@ -135,6 +135,8 @@ _try_register_router("api.routes_transactions")
 
 # ---- Optional routers (register if present) ----
 _try_register_router("api.routes_alerts")
+_try_register_router("api.routes_dashboard")
+_try_register_router("api.routes_dashboard")
 _try_register_router("api.routes_models")
 _try_register_router("api.routes_compliance")
 _try_register_router("api.routes_audit")

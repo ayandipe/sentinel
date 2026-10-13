@@ -11,6 +11,8 @@ Endpoints:
 
 from __future__ import annotations
 
+from datetime import datetime
+
 import logging
 import time
 from datetime import datetime
@@ -137,6 +139,27 @@ async def score_transaction(payload: TransactionInput) -> ScoreResponse:
 
         # ---- 3. Score + explain ----
         result = explainer.explain(features, txn_dict, top_k=5)
+
+                # ---- If flagged, create an alert in the shared store ----
+        if result["is_flagged"]:
+            try:
+                from api.routes_alerts import add_alert
+
+                new_alert = {
+                    "alert_id": f"ALERT-{datetime.utcnow().strftime('%Y%m%d%H%M%S')}-{payload.transaction_id[-4:]}",
+                    "transaction_id": payload.transaction_id,
+                    "customer_id": payload.customer_id,
+                    "risk_score": float(result["risk_score"]),
+                    "risk_level": result["risk_level"],
+                    "status": "open",
+                    "summary": result["summary"],
+                    "cbn_reason_codes": result["cbn_reason_codes"],
+                    "created_at": datetime.utcnow().isoformat() + "Z",
+                }
+                add_alert(new_alert)
+                logger.info(f"📢 Alert created: {new_alert['alert_id']}")
+            except Exception as e:
+                logger.warning(f"Could not create alert: {e}")
 
         # ---- 4. Build the response ----
         latency_ms = (time.perf_counter() - t0) * 1000.0
